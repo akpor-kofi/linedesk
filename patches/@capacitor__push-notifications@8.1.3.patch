@@ -1,0 +1,32 @@
+diff --git a/android/src/main/java/com/capacitorjs/plugins/pushnotifications/PushNotificationsPlugin.java b/android/src/main/java/com/capacitorjs/plugins/pushnotifications/PushNotificationsPlugin.java
+index 63916663afefbca12833494d8b4af16dc4186a54..2d37353053e1eaaccb44c9f380e4ed6059a78a41 100644
+--- a/android/src/main/java/com/capacitorjs/plugins/pushnotifications/PushNotificationsPlugin.java
++++ b/android/src/main/java/com/capacitorjs/plugins/pushnotifications/PushNotificationsPlugin.java
+@@ -19,6 +19,7 @@ import com.getcapacitor.annotation.CapacitorPlugin;
+ import com.getcapacitor.annotation.Permission;
+ import com.getcapacitor.annotation.PermissionCallback;
+ import com.google.android.gms.tasks.Tasks;
++import com.google.firebase.FirebaseApp;
+ import com.google.firebase.messaging.CommonNotificationBuilder;
+ import com.google.firebase.messaging.FirebaseMessaging;
+ import com.google.firebase.messaging.ImageDownload;
+@@ -112,5 +113,9 @@ public class PushNotificationsPlugin extends Plugin {
+     @PluginMethod
+     public void register(PluginCall call) {
++        if (FirebaseApp.initializeApp(getContext()) == null) {
++            call.unavailable();
++            return;
++        }
+         FirebaseMessaging.getInstance().setAutoInitEnabled(true);
+         FirebaseMessaging.getInstance()
+             .getToken()
+@@ -127,5 +132,9 @@ public class PushNotificationsPlugin extends Plugin {
+     @PluginMethod
+     public void unregister(PluginCall call) {
++        if (FirebaseApp.initializeApp(getContext()) == null) {
++            call.resolve();
++            return;
++        }
+         FirebaseMessaging.getInstance().setAutoInitEnabled(false);
+         FirebaseMessaging.getInstance().deleteToken();
+         call.resolve();

@@ -52,7 +52,8 @@
     "ignorePatchFailures": false,
     "patchedDependencies": {
       "@livekit/agents": "patches/@livekit__agents.patch",
-      "@electron/asar@3.4.1": "patches/@electron__asar@3.4.1.patch"
+      "@electron/asar@3.4.1": "patches/@electron__asar@3.4.1.patch",
+      "@capacitor/push-notifications@8.1.3": "patches/@capacitor__push-notifications@8.1.3.patch"
     }
   }
 }

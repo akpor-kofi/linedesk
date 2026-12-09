@@ -14,6 +14,9 @@ overrides:
   minimatch@>=7.0.0 <11.0.10: ^11.0.10
 
 patchedDependencies:
+  '@capacitor/push-notifications@8.1.3':
+    hash: 85e0194bdf55962d73b40f725bb398fa248a1d9827ba782ad710378abf7e24c6
+    path: patches/@capacitor__push-notifications@8.1.3.patch
   '@electron/asar@3.4.1':
     hash: 4a8402e9f484660437af0057dab4e1f94110e4d0dae6373893c6e17c2e7b0968
     path: patches/@electron__asar@3.4.1.patch
@@ -251,7 +254,7 @@ importers:
         version: 8.0.6(@capacitor/core@8.6.2)
       '@capacitor/push-notifications':
         specifier: 8.1.3
-        version: 8.1.3(@capacitor/core@8.6.2)
+        version: 8.1.3(patch_hash=85e0194bdf55962d73b40f725bb398fa248a1d9827ba782ad710378abf7e24c6)(@capacitor/core@8.6.2)
       '@capacitor/splash-screen':
         specifier: 8.0.2
         version: 8.0.2(@capacitor/core@8.6.2)
@@ -4982,7 +4985,7 @@ snapshots:
     dependencies:
       '@capacitor/core': 8.6.2
 
-  '@capacitor/push-notifications@8.1.3(@capacitor/core@8.6.2)':
+  '@capacitor/push-notifications@8.1.3(patch_hash=85e0194bdf55962d73b40f725bb398fa248a1d9827ba782ad710378abf7e24c6)(@capacitor/core@8.6.2)':
     dependencies:
       '@capacitor/core': 8.6.2
 

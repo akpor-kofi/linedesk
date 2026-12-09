@@ -13,10 +13,10 @@ name: Mobile apps
 # GOOGLE_SERVICES_JSON_B64 (Firebase's google-services.json for push, optional).
 on:
   pull_request:
-    paths: ['apps/mobile/**', '.github/workflows/mobile.yml']
+    paths: ['apps/mobile/**', 'patches/@capacitor__push-notifications*.patch', '.github/workflows/mobile.yml']
   push:
     branches: [main]
-    paths: ['apps/mobile/**', '.github/workflows/mobile.yml']
+    paths: ['apps/mobile/**', 'patches/@capacitor__push-notifications*.patch', '.github/workflows/mobile.yml']
   workflow_dispatch:
     inputs:
       server:
