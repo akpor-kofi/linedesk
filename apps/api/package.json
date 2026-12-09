@@ -23,7 +23,7 @@
     "email:preview": "node --env-file-if-exists=../../.env src/emails/preview-cli.ts"
   },
   "dependencies": {
-    "@better-auth/passkey": "1.7.19",
+    "@better-auth/passkey": "1.7.29",
     "@hono/node-server": "^2.1.11",
     "@linedesk/actions": "workspace:*",
     "@linedesk/billing": "workspace:*",
@@ -35,27 +35,27 @@
     "@linedesk/scrub": "workspace:*",
     "@linedesk/telephony": "workspace:*",
     "@modelcontextprotocol/server": "2.4.0",
-    "@sentry/node": "11.12.0",
+    "@sentry/node": "11.23.0",
     "aws4fetch": "^1.0.20",
-    "better-auth": "^1.7.26",
+    "better-auth": "^1.7.29",
     "date-holidays": "3.39.1",
     "drizzle-orm": "^0.45.4",
-    "hono": "^4.13.19",
-    "nodemailer": "^10.6.1",
+    "hono": "^4.13.23",
+    "nodemailer": "^10.6.4",
     "pdf-lib": "1.17.1",
-    "pg-boss": "^12.38.2",
-    "tldts": "7.4.19",
+    "pg-boss": "^12.41.0",
+    "tldts": "7.6.6",
     "undici": "^7.30.2",
     "web-push": "3.6.7",
     "zod": "^4.6.7"
   },
   "devDependencies": {
-    "@livekit/protocol": "1.54.1",
+    "@livekit/protocol": "1.56.0",
     "@modelcontextprotocol/client": "2.4.0",
-    "@types/node": "^26.6.6",
+    "@types/node": "^26.6.11",
     "@types/web-push": "3.6.4",
     "esbuild": "0.28.2",
     "tsx": "^4.23.15",
-    "vitest": "^5.1.1"
+    "vitest": "^5.1.2"
   }
 }

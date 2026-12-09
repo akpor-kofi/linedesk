@@ -16,9 +16,9 @@
   },
   "dependencies": {
     "@formatjs/icu-messageformat-parser": "^3.5.23",
-    "@formatjs/intl": "^6.2.0",
-    "@formatjs/intl-localematcher": "^0.10.1",
-    "react-intl": "^12.2.0"
+    "@formatjs/intl": "^6.2.1",
+    "@formatjs/intl-localematcher": "^0.10.4",
+    "react-intl": "^12.2.3"
   },
   "peerDependencies": {
     "react": "^19.3.1"
@@ -29,11 +29,11 @@
     }
   },
   "devDependencies": {
-    "@anthropic-ai/sdk": "^1.12.0",
-    "@types/node": "^26.6.6",
-    "@types/react": "^19.3.0",
-    "oxc-parser": "^0.158.0",
+    "@anthropic-ai/sdk": "^1.17.0",
+    "@types/node": "^26.6.11",
+    "@types/react": "^19.3.3",
+    "oxc-parser": "^0.161.0",
     "react": "^19.3.1",
-    "vitest": "^5.1.1"
+    "vitest": "^5.1.2"
   }
 }

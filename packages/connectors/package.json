@@ -5,6 +5,6 @@
   "type": "module",
   "exports": { ".": "./src/index.ts" },
   "scripts": { "typecheck": "tsc -p . --checkers 1", "test": "vitest run" },
-  "dependencies": { "libphonenumber-js": "^1.13.17" },
-  "devDependencies": { "vitest": "^5.1.1" }
+  "dependencies": { "libphonenumber-js": "^1.13.18" },
+  "devDependencies": { "vitest": "^5.1.2" }
 }
