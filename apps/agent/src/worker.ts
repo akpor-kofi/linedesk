@@ -152,6 +152,7 @@ import {
 } from './recording.ts'
 import { GREETING_STEP, type SetupTimer, setupTimer, watchAgentAudio } from './setup-timing.ts'
 import { shopifyContext, shopifyInstructions } from './shopify-tools.ts'
+import { todayIn } from './spoken-day.ts'
 import { notReachedReason } from './summary.ts'
 import { watchTakeOver } from './take-over.ts'
 import { runTestCaller } from './test-caller/caller.ts'
@@ -819,7 +820,8 @@ async function converse(
   const instructions = instructionsNow()
   const collect: CollectContext = {
     log,
-    today: () => call.booking?.todayDate ?? new Date().toISOString().slice(0, 10),
+    today: () =>
+      call.booking?.todayDate ?? (call.timeZone ? todayIn(call.timeZone) : new Date().toISOString().slice(0, 10)),
     languageRule: () => collectLanguageRule(callAssistant, spokenNow()) ?? undefined,
     language: spokenNow,
     callerId: callerIdOf(call),
