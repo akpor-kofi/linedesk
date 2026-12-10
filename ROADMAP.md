@@ -11,7 +11,7 @@ What we plan to work on next. No dates: the order can change with what users ask
 
 ## Next
 
-- **Phone:** warm transfers through Twilio (Telnyx only today); numbers in more countries than the US, Canada and Puerto Rico (needs each carrier's identity checks per country).
+- **Phone:** numbers in more countries than the US, Canada and Puerto Rico (needs each carrier's identity checks per country).
 - **Languages:** more languages for the assistant, a native-speaker review of the translated app, right-to-left layouts.
 - **Setup:** an OpenAI voice for the three-stage pipeline, so one OpenAI key covers speech, model and voice; the business address with autocomplete, which sets the time zone and the holiday calendar; a heads-up before a closed day.
 - **Inbox:** an optional daily digest instead of one email per call; open the calls behind a number in Insights; book an appointment and filter calls right from the inbox.

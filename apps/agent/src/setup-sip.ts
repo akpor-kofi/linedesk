@@ -4,8 +4,8 @@
 // Safe to run again: the trunk is updated in place, the dispatch rule replaced. Calls through the trunk end after
 // MAX_CALL_MINUTES, 2 hours (LiveKit hangs up; the assistant itself leaves after its own limit, at most 30 minutes), set by writing the trunk back whole with the same numbers and addresses.
 // With --outbound also the outbound trunk warm transfers dial through ("linedesk-outbound"): the
-// carrier side is set up at TELEPHONY_PROVIDER (Telnyx for now) with a new password, and the numbers
-// are the caller IDs a transfer may show (each business's own Linedesk number). The Telnyx voice profile may call the
+// carrier side is set up at TELEPHONY_PROVIDER (Telnyx or Twilio) with a new password, and the numbers
+// are the caller IDs a transfer may show (each business's own Linedesk number). The carrier may call the
 // countries of those numbers plus OUTBOUND_COUNTRIES (the API keeps it to the install's list afterwards).
 // --print-allowed-addresses prints the address list, one per line, and changes nothing (for a firewall).
 // The numbers replace the trunk's whole list, so every number that must keep working is passed each time (the API
@@ -13,7 +13,11 @@
 // no number or an unknown option prints the usage and changes nothing.
 // Usage: pnpm --filter @linedesk/agent setup-sip [--outbound] <+15035550142 ...> | --print-allowed-addresses
 import { countriesOfNumbers, parseCountryList } from '@linedesk/actions'
-import { inboundAllowlistFromEnv, transferOutboundSipFromEnv } from '@linedesk/telephony'
+import {
+  inboundAllowlistFromEnv,
+  transferBlockedCountriesFromEnv,
+  transferOutboundSipFromEnv,
+} from '@linedesk/telephony'
 import { RoomAgentDispatch, RoomConfiguration, SipClient } from 'livekit-server-sdk'
 import { AGENT_NAME, livekitHttpUrl, requireLivekitEnv, runScript } from './env.ts'
 import { parseSetupSipArgs } from './setup-args.ts'
@@ -92,6 +96,13 @@ async function main() {
     const destinations = [
       ...new Set([...countriesOfNumbers(numbers), ...parseCountryList(process.env.OUTBOUND_COUNTRIES)]),
     ]
+    const blocked = await transferBlockedCountriesFromEnv(process.env, destinations)
+    if (blocked.length)
+      console.warn(
+        '  WARNING: Twilio has not enabled calling to ' +
+          blocked.join(', ') +
+          ' — warm transfers there will fail until those countries are enabled in Twilio.',
+      )
     const credentials = await transferOutboundSipFromEnv(
       process.env,
       undefined,

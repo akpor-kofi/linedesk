@@ -136,9 +136,8 @@ describe('telnyx outbound for the call test', () => {
     expect(account.numbers.map(n => n.connection_id)).toEqual([null, 'conn_other'])
   })
 
-  test('warm transfer needs Telnyx for now', async () => {
-    await expect(transferOutboundSipFromEnv({ TELEPHONY_PROVIDER: 'twilio' })).rejects.toThrow(/Telnyx only/)
-    await expect(transferOutboundSipFromEnv({})).rejects.toThrow(/Telnyx only/)
+  test('warm transfer names unsupported carriers and missing credentials', async () => {
+    await expect(transferOutboundSipFromEnv({})).rejects.toThrow(/Telnyx or Twilio/)
     await expect(transferOutboundSipFromEnv({ TELEPHONY_PROVIDER: 'telnyx' })).rejects.toThrow('TELNYX_API_KEY is not set')
   })
 

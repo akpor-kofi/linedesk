@@ -1,6 +1,12 @@
 // Twilio outbound SIP against mocked HTTP: no request ever leaves the process.
 import { describe, expect, test } from 'vitest'
-import { createTwilioOutbound, TelephonyError, twilioBlockedCountries } from './index.ts'
+import {
+  createTwilioOutbound,
+  TelephonyError,
+  transferBlockedCountriesFromEnv,
+  transferOutboundSipFromEnv,
+  twilioBlockedCountries,
+} from './index.ts'
 
 const SID = `AC${'1'.repeat(32)}`
 const ACCOUNT = `/2010-04-01/Accounts/${SID}`
@@ -168,5 +174,42 @@ describe('twilio Geo permissions', () => {
         c => c.method === 'GET' && c.url.startsWith('https://voice.twilio.com/v1/DialingPermissions/Countries/'),
       ),
     ).toBe(true)
+  })
+})
+
+describe('warm transfer through Twilio', () => {
+  test('dials out through Twilio when the install carrier is Twilio', async () => {
+    const { state, fakeFetch } = mockTwilio()
+    const sip = await transferOutboundSipFromEnv(
+      { TELEPHONY_PROVIDER: 'twilio', TWILIO_ACCOUNT_SID: SID, TWILIO_AUTH_TOKEN: 'token' },
+      fakeFetch,
+      ['DE'],
+    )
+    expect(sip.address).toMatch(/\.pstn\.twilio\.com$/)
+    expect(state.trunks[0]?.friendly_name).toContain('linedesk-outbound')
+  })
+
+  test('reports blocked countries for Twilio and none for other carriers', async () => {
+    const fakeFetch: typeof fetch = async () =>
+      Response.json({ low_risk_numbers_enabled: false })
+    await expect(
+      transferBlockedCountriesFromEnv(
+        { TELEPHONY_PROVIDER: 'twilio', TWILIO_ACCOUNT_SID: SID, TWILIO_AUTH_TOKEN: 'token' },
+        ['DE'],
+        fakeFetch,
+      ),
+    ).resolves.toEqual(['DE'])
+    await expect(
+      transferBlockedCountriesFromEnv({ TELEPHONY_PROVIDER: 'telnyx' }, ['DE'], fakeFetch),
+    ).resolves.toEqual([])
+  })
+
+  test('names missing Twilio credentials and unsupported carriers', async () => {
+    await expect(transferOutboundSipFromEnv({ TELEPHONY_PROVIDER: 'twilio' })).rejects.toThrow(
+      'TWILIO_ACCOUNT_SID, TWILIO_AUTH_TOKEN not set',
+    )
+    await expect(transferOutboundSipFromEnv({ TELEPHONY_PROVIDER: 'dev' })).rejects.toThrow(
+      'Telnyx or Twilio',
+    )
   })
 })
