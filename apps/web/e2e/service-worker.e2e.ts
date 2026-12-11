@@ -3,6 +3,8 @@ import { readFile } from 'node:fs/promises'
 import { createServer } from 'node:http'
 import { expect, type Page, test } from '@playwright/test'
 
+test.use({ storageState: { cookies: [], origins: [] } })
+
 type Build = 'A' | 'B'
 
 async function serveBuilds() {

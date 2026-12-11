@@ -20,6 +20,7 @@ const NEVER = ['/api', '/v1', '/mcp', '/oauth', '/.well-known', '/shopify/app', 
 const NAVIGATION_TIMEOUT_MS = 2_000
 let navigationCount = 0
 let cachedNavigation = 0
+let shellWrites = Promise.resolve()
 
 /** The hashed files index.html loads (entry script, styles), so the shell opens offline after the first visit. */
 function assetsOf(html) {
@@ -82,9 +83,15 @@ async function refreshShell(cache, { html, shell }, navigation) {
   const missing = files.filter((_, index) => !cached[index])
   // Keep the old shell until the new one can boot offline with its own hashed files.
   if (missing.length) await storage.addAll(missing.map(file => new Request(file, { redirect: 'error' })))
-  if (navigation < cachedNavigation) return
-  cachedNavigation = navigation
-  await storage.put('/', shell)
+  // Cache writes can finish out of order. Check the sequence and replace the shell in one queue.
+  shellWrites = shellWrites
+    .then(async () => {
+      if (navigation < cachedNavigation) return
+      await storage.put('/', shell)
+      cachedNavigation = navigation
+    })
+    .catch(() => {})
+  await shellWrites
 }
 
 /** Hashed assets never change under the same name: the cache first, then the network (kept for next time). */
