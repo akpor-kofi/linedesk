@@ -15,7 +15,8 @@ const SHELL = [
   '/icon-192.png',
   '/icon-512.png',
 ]
-const NEVER = ['/api/', '/v1/', '/mcp', '/rtc']
+// API-owned routes and LiveKit on the shared origin (docker/Caddyfile) never use the shell.
+const NEVER = ['/api', '/v1', '/mcp', '/oauth', '/.well-known', '/shopify/app', '/rtc']
 const NAVIGATION_TIMEOUT_MS = 2_000
 let navigationCount = 0
 let cachedNavigation = 0
@@ -65,10 +66,17 @@ async function page(network, cached) {
   }
 }
 
-async function refreshShell(cache, response, navigation) {
-  if (!response.ok || !(response.headers.get('content-type') || '').includes('text/html')) return
-  const shell = response.clone()
-  const files = assetsOf(await shell.clone().text())
+async function readDocument(request) {
+  const response = await fetch(request)
+  if (!response.ok || !(response.headers.get('content-type') || '').includes('text/html')) return { response }
+  // The small app shell has to arrive, even if the server already sent its response headers.
+  const html = await response.clone().text()
+  return { response, html, shell: response.clone() }
+}
+
+async function refreshShell(cache, { html, shell }, navigation) {
+  if (!shell) return
+  const files = assetsOf(html)
   const storage = await cache
   const cached = await Promise.all(files.map(file => storage.match(file)))
   const missing = files.filter((_, index) => !cached[index])
@@ -94,15 +102,20 @@ self.addEventListener('fetch', event => {
   if (request.method !== 'GET') return
   const url = new URL(request.url)
   if (url.origin !== self.location.origin) return
-  if (NEVER.some(p => url.pathname.startsWith(p))) return
+  if (NEVER.some(path => url.pathname === path || url.pathname.startsWith(`${path}/`))) return
   if (request.mode === 'navigate') {
     const navigation = ++navigationCount
     const cache = caches.open(CACHE)
     const cached = cache.then(storage => storage.match('/')).catch(() => undefined)
-    const network = fetch(request)
+    const network = readDocument(request)
     // Let the same request finish after the response deadline. Cache errors leave the last shell in place.
     event.waitUntil(network.then(response => refreshShell(cache, response, navigation)).catch(() => {}))
-    return event.respondWith(page(network, cached))
+    return event.respondWith(
+      page(
+        network.then(({ response }) => response),
+        cached,
+      ),
+    )
   }
   if (url.pathname.startsWith('/assets/')) return event.respondWith(asset(request))
 })

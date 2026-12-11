@@ -7,7 +7,7 @@ type Build = 'A' | 'B'
 
 async function serveBuilds() {
   const worker = await readFile(new URL('../public/sw.js', import.meta.url))
-  const state: { build: Build; documentGate?: Promise<void> } = { build: 'A' }
+  const state: { build: Build; documentGate?: Promise<void>; flushHeaders?: boolean } = { build: 'A' }
   const server = createServer(async (request, response) => {
     const url = new URL(request.url ?? '/', 'http://localhost')
     response.setHeader('Cache-Control', 'no-store')
@@ -21,14 +21,24 @@ async function serveBuilds() {
       return response.end(`document.body.dataset.asset = "${build}"`)
     }
     if (url.pathname === '/') {
-      const { build, documentGate } = state
-      if (request.headers['sec-fetch-mode'] === 'navigate') await documentGate
+      const { build, documentGate, flushHeaders } = state
       response.setHeader('Content-Type', 'text/html')
+      if (flushHeaders) response.write('<!doctype html>')
+      if (request.headers['sec-fetch-mode'] === 'navigate') await documentGate
       return response.end(
-        `<!doctype html><body><h1>Build ${build}</h1><script src="/assets/app-${build}.js"></script></body>`,
+        `${flushHeaders ? '' : '<!doctype html>'}<body><h1>Build ${build}</h1><script src="/assets/app-${build}.js"></script></body>`,
       )
     }
-    if (url.pathname === '/v1/shape/calls' || url.pathname === '/v1/recordings/demo') {
+    if (url.pathname === '/oauth/authorize') {
+      await new Promise(resolve => setTimeout(resolve, 2_500))
+      response.writeHead(302, { Location: '/#connect-agent' })
+      return response.end()
+    }
+    if (
+      ['/v1/shape/calls', '/v1/recordings/demo', '/shopify/app', '/.well-known/openid-configuration'].includes(
+        url.pathname,
+      )
+    ) {
       response.setHeader('Content-Type', 'text/html')
       return response.end('<h1>Network response</h1>')
     }
@@ -78,39 +88,58 @@ test('a fast navigation gets the new build and it installs its own cache', async
   }
 })
 
-test('a stalled navigation boots the cached build and saves the new build for the next reload', async ({
-  page,
-  context,
-}) => {
-  const { state, url, close } = await serveBuilds()
+for (const flushHeaders of [false, true]) {
+  test(`a stall ${flushHeaders ? 'after' : 'before'} the headers boots the cached build and refreshes it`, async ({
+    page,
+    context,
+  }) => {
+    const { state, url, close } = await serveBuilds()
+    try {
+      await page.goto(url)
+      await registerWorker(page, 'A')
+
+      state.build = 'B'
+      state.flushHeaders = flushHeaders
+      let releaseDocument!: () => void
+      state.documentGate = new Promise<void>(resolve => {
+        releaseDocument = resolve
+      })
+      try {
+        // The document has to finish while the network is still waiting for us to release B.
+        await page.reload({ timeout: 10_000 })
+        await expectBuild(page, 'A')
+      } finally {
+        releaseDocument()
+      }
+
+      await expect
+        .poll(() => page.evaluate(async () => (await (await caches.open('linedesk-shell-A')).match('/'))?.text()))
+        .toContain('Build B')
+
+      // A cached B document needs its hashed script even though B has not yet been displayed.
+      await context.setOffline(true)
+      await page.reload()
+      await expectBuild(page, 'B')
+    } finally {
+      await close()
+    }
+  })
+}
+
+test('API documents bypass the shell and a slow authorization redirect is followed', async ({ page }) => {
+  const { url, close } = await serveBuilds()
   try {
     await page.goto(url)
     await registerWorker(page, 'A')
 
-    state.build = 'B'
-    let releaseDocument!: () => void
-    state.documentGate = new Promise<void>(resolve => {
-      releaseDocument = resolve
-    })
-    try {
-      // The document has to finish while the network is still waiting for us to release B.
-      await page.reload({ timeout: 10_000 })
-      await expectBuild(page, 'A')
-    } finally {
-      releaseDocument()
-    }
-
-    await expect
-      .poll(() => page.evaluate(async () => (await (await caches.open('linedesk-shell-A')).match('/'))?.text()))
-      .toContain('Build B')
-
-    // A cached B document needs its hashed script even though B has not yet been displayed.
-    await context.setOffline(true)
-    await page.reload()
-    await expectBuild(page, 'B')
-
-    await context.setOffline(false)
-    for (const path of ['/v1/shape/calls', '/v1/recordings/demo']) {
+    await page.goto(`${url}/oauth/authorize`)
+    await expect(page).toHaveURL(`${url}/#connect-agent`)
+    for (const path of [
+      '/v1/shape/calls',
+      '/v1/recordings/demo',
+      '/shopify/app',
+      '/.well-known/openid-configuration',
+    ]) {
       const response = await page.goto(url + path)
       expect(response?.fromServiceWorker()).toBe(false)
       await expect(page.getByRole('heading', { name: 'Network response' })).toBeVisible()
