@@ -4,9 +4,10 @@
 import { createHash, randomBytes } from 'node:crypto'
 import { isIdleOAuthKey, OAUTH_KEY_IDLE_DAYS, oauthKeyExpiresAt } from '@linedesk/actions'
 import { personal_keys } from '@linedesk/db'
-import { and, eq, isNull } from 'drizzle-orm'
+import { and, eq, isNull, sql } from 'drizzle-orm'
 import { afterAll, beforeAll, describe, expect, test, vi } from 'vitest'
 import { db } from '../src/db.ts'
+import { INVALID_API_KEYS_PER_IP } from '../src/api-keys.ts'
 import { clientMetadata, mcpResource } from '../src/oauth.ts'
 import { insertPersonalKey, PERSONAL_KEYS_MAX } from '../src/personal-keys.ts'
 import { act, appRequest, createWorkspace, FROM, randomIp, type Workspace } from './helpers.ts'
@@ -81,14 +82,21 @@ async function rowOf(id: string) {
   return row!
 }
 
-async function mcp(key: string) {
+/** Waits for the last-use write a working request starts without awaiting, so it cannot land after a setClock. */
+async function lastUseWritten(id: string) {
+  await vi.waitFor(async () =>
+    expect(Date.parse((await rowOf(id)).last_used_at ?? '0')).toBeGreaterThan(Date.now() - 60_000),
+  )
+}
+
+async function mcp(key: string, ip = randomIp()) {
   const res = await appRequest('/mcp', {
     method: 'POST',
     headers: {
       'content-type': 'application/json',
       accept: 'application/json, text/event-stream',
       authorization: `Bearer ${key}`,
-      [FROM]: randomIp(),
+      [FROM]: ip,
     },
     body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/list', params: {} }),
   })
@@ -166,6 +174,7 @@ describe('idle OAuth keys on /mcp', () => {
     const second = await connect()
     expect((await mcp(first.key)).status).toBe(200)
     expect((await mcp(second.key)).status).toBe(200)
+    await lastUseWritten(first.id)
 
     await setClock(first.id, { last_used_at: ago(IDLE_MS + 60_000) })
     expect((await mcp(first.key)).status).toBe(401)
@@ -179,6 +188,7 @@ describe('idle OAuth keys on /mcp', () => {
     // The client now sends only the new key, so the old one is never used again.
     expect((await mcp(after.key)).status).toBe(200)
     expect((await mcp(before.key)).status).toBe(200)
+    await lastUseWritten(before.id)
     await setClock(before.id, { last_used_at: ago(IDLE_MS + 60_000) })
     expect((await mcp(before.key)).status).toBe(401)
     expect((await mcp(after.key)).status).toBe(200)
@@ -206,6 +216,75 @@ describe('idle OAuth keys on /mcp', () => {
     expect((await mcp(key)).status).toBe(401)
     await setClock(id, { last_used_at: new Date().toISOString() })
     expect((await mcp(key)).status).toBe(401)
+  })
+})
+
+describe('a client retrying its expired key', () => {
+  const retries = INVALID_API_KEYS_PER_IP + 1
+
+  /** The expired key sent `retries` times from one address: each a 401 that sends the client to sign in again. */
+  async function retryExpired(key: string, ip: string) {
+    for (let i = 0; i < retries; i++) {
+      const res = await mcp(key, ip)
+      expect(res.status).toBe(401)
+      expect(res.headers.get('www-authenticate')).toContain('resource_metadata=')
+    }
+  }
+
+  test('a key expired on request, retried past the invalid-key limit, does not lock out the key signed in for next', async () => {
+    const ip = randomIp()
+    const old = await connect()
+    await setClock(old.id, { last_used_at: ago(IDLE_MS + 60_000) })
+    await retryExpired(old.key, ip)
+    const fresh = await connect()
+    expect((await mcp(fresh.key, ip)).status).toBe(200)
+  })
+
+  test('a key expired by the sweep at the next sign-in, retried past the invalid-key limit, does not lock out the new key', async () => {
+    const ip = randomIp()
+    const old = await connect()
+    await setClock(old.id, { last_used_at: ago(IDLE_MS + 60_000) })
+    const fresh = await connect()
+    expect((await rowOf(old.id)).revoked_at).not.toBeNull()
+    await retryExpired(old.key, ip)
+    expect((await mcp(fresh.key, ip)).status).toBe(200)
+  })
+
+  test('a key revoked by hand while in use still counts as refused: retried past the limit, the address gets 429', async () => {
+    const ip = randomIp()
+    const { key, id } = await connect()
+    expect((await mcp(key)).status).toBe(200)
+    expect((await act(ws.owner, 'personalKey.revoke', { personalKeyId: id })).status).toBe(200)
+    const statuses = []
+    for (let i = 0; i < retries; i++) statuses.push((await mcp(key, ip)).status)
+    expect(statuses.at(-1)).toBe(429)
+    const fresh = await connect()
+    expect((await mcp(fresh.key, ip)).status).toBe(429)
+  })
+
+  test('a last-use write that lands after the key was revoked leaves the row as it was revoked', async () => {
+    const { key, id } = await connect()
+    await setClock(id, { last_used_at: ago(DAY_MS) })
+    const idleSince = ago(IDLE_MS + 60_000)
+    const waitingForLock = async () =>
+      (await db.execute<{ n: number }>(sql`select count(*)::int as n from pg_locks where not granted`)).rows[0]!.n
+    let release!: () => void
+    const held = new Promise<void>(r => (release = r))
+    // Holds the row while the request's last-use write queues behind it, then revokes the key as expiry would.
+    const revoking = db.transaction(async tx => {
+      await tx.select().from(personal_keys).where(eq(personal_keys.id, id)).for('update')
+      await held
+      await tx
+        .update(personal_keys)
+        .set({ last_used_at: idleSince, revoked_at: new Date().toISOString() })
+        .where(eq(personal_keys.id, id))
+    })
+    expect((await mcp(key)).status).toBe(200)
+    await vi.waitFor(async () => expect(await waitingForLock()).toBeGreaterThan(0))
+    release()
+    await revoking
+    await vi.waitFor(async () => expect(await waitingForLock()).toBe(0))
+    expect(Date.parse((await rowOf(id)).last_used_at!)).toBe(Date.parse(idleSince))
   })
 })
 

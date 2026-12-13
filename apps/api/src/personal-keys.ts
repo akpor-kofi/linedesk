@@ -63,6 +63,13 @@ async function revokeIdleKeys(tx: Tx, which: SQL, now: Date) {
 }
 
 /**
+ * Whether an OAuth sign-in key had been unused for OAUTH_KEY_IDLE_DAYS when it was revoked. Infers the state at
+ * revocation, not the cause: true for the idle expiry (on request and the sweep) and for a revoke by hand after that.
+ */
+const wasIdleWhenRevoked = (row: typeof personal_keys.$inferSelect) =>
+  row.revoked_at !== null && isIdleOAuthKey(row, Date.parse(row.revoked_at))
+
+/**
  * The actor for a Bearer personal key, or null when the key is unknown, revoked or an idle OAuth sign-in key (revoked
  * now), or its maker's account is gone or disabled. Worked out on every request from the maker's account as it is
  * now: a role change, a removal from a workspace or a lost instance-admin flag apply to the key at once. `requested` is
@@ -80,13 +87,18 @@ export async function actorForPersonalKey(
     .select({ row: personal_keys, account: user })
     .from(personal_keys)
     .innerJoin(user, eq(user.id, personal_keys.user_id))
-    .where(and(eq(personal_keys.key_hash, hash), isNull(personal_keys.revoked_at)))
+    .where(eq(personal_keys.key_hash, hash))
   if (!found || found.account.disabledAt) {
     noteRefusedKey(ip)
     return null
   }
+  // A genuine OAuth key that had gone idle is not counted against the address, neither when it expires nor on any
+  // retry after: the client retrying it must not lock out the key it signs in for next. Any other refusal counts.
+  if (found.row.revoked_at) {
+    if (!wasIdleWhenRevoked(found.row)) noteRefusedKey(ip)
+    return null
+  }
   const now = new Date()
-  // A genuine key gone idle is not counted against the address: the client retrying it must not lock out its new key.
   if (isIdleOAuthKey(found.row, now.getTime())) {
     await revokeIdleKeys(db, eq(personal_keys.id, found.row.id), now)
     return null
@@ -121,7 +133,8 @@ export async function actorForPersonalKey(
     void db
       .update(personal_keys)
       .set({ last_used_at: now.toISOString() })
-      .where(eq(personal_keys.id, row.id))
+      // Not once revoked: a late write would hide that the key had been idle when it was revoked.
+      .where(and(eq(personal_keys.id, row.id), isNull(personal_keys.revoked_at)))
       .catch(e =>
         console.error(`could not note the use of personal key ${row.id}: ${e instanceof Error ? e.message : e}`),
       )
