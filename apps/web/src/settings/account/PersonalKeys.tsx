@@ -2,7 +2,12 @@
 // clients and scripts. A key acts as its maker does (every workspace, their role there), so it lives on the Account
 // page, not in a workspace's Developers settings. Made, listed and revoked only signed in as yourself (the server
 // refuses keys and support access); the key is shown once with Copy, revoking asks first.
-import type { PersonalKeyCreated, PersonalKeyListData, PersonalKeySummary } from '@linedesk/actions'
+import {
+  OAUTH_KEY_IDLE_DAYS,
+  type PersonalKeyCreated,
+  type PersonalKeyListData,
+  type PersonalKeySummary,
+} from '@linedesk/actions'
 import { msg } from '@linedesk/i18n'
 import { useT } from '@linedesk/i18n/react'
 import { type FormEvent, useState } from 'react'
@@ -33,7 +38,7 @@ export function PersonalKeys() {
   // close it. The key it made shows on the same page, once.
   const [creating, showCreating, hideCreating] = useDialogFlag('newKey')
   const [status, setStatus] = useState<string | null>(null)
-  const active = keys.data?.keys.filter(k => !k.revoked_at) ?? []
+  const active = keys.data?.keys.filter(isWorking) ?? []
   return (
     <Section
       id="ac-api-keys"
@@ -73,6 +78,9 @@ export function PersonalKeys() {
   )
 }
 
+/** Not revoked, and not an OAuth sign-in key gone idle (the server marks it revoked when it next sees it). */
+const isWorking = (k: PersonalKeySummary) => !k.revoked_at && !(k.expires_at && Date.parse(k.expires_at) <= Date.now())
+
 function KeyRow({ personalKey, onDone }: { personalKey: PersonalKeySummary; onDone: (text: string) => void }) {
   const t = useT()
   const [busy, setBusy] = useState(false)
@@ -96,6 +104,7 @@ function KeyRow({ personalKey, onDone }: { personalKey: PersonalKeySummary; onDo
   }
   return (
     <ListRow
+      className="k-key-row"
       title={
         // A client's own name (OAuth sign-in): shown as its words, in quotes.
         personalKey.oauth_client_id ? t('account.apiKeys.oauthKeyName', { name: personalKey.name }) : personalKey.name
@@ -116,6 +125,13 @@ function KeyRow({ personalKey, onDone }: { personalKey: PersonalKeySummary; onDo
               })
             : t('settings.developers.neverUsed', { created: day(personalKey.created_at) })}
         </>
+      }
+      below={
+        personalKey.expires_at && (
+          <p className="k-key-expiry">
+            {t('account.apiKeys.idleExpiry', { days: OAUTH_KEY_IDLE_DAYS, date: day(personalKey.expires_at) })}
+          </p>
+        )
       }
       aside={
         personalKey.admin_until &&

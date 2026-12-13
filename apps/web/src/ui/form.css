@@ -743,6 +743,16 @@
 .k-key-prefix {
   font-family: var(--font-mono);
 }
+/* A personal key's row: its times wrap on a phone rather than being cut; below an agent's key, when it stops working. */
+.k-key-row .k-row-sub {
+  white-space: normal;
+}
+.k-key-expiry {
+  margin: -5px 0 8px;
+  font-size: 12.5px;
+  line-height: 17px;
+  color: var(--ink-muted);
+}
 .k-secret-row {
   display: flex;
   gap: 8px;
