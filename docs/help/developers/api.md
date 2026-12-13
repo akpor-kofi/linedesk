@@ -86,7 +86,7 @@ Success is `200 { "ok": true, "rows": …, "data": … }`. A refusal is `{ "ok":
 
 | Code | Meaning |
 | --- | --- |
-| 401 | Missing, unknown or revoked key. |
+| 401 | Missing, unknown or revoked key, or an agent's sign-in key unused for 180 days. |
 | 403 | The key may not run this action. A workspace key runs only public actions, also with **Admin** access. |
 | 404 | Unknown action. |
 | 409 | Refused by the data, for example an unknown call. |

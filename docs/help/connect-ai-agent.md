@@ -49,6 +49,8 @@ Every change is marked as one, so your agent can ask you first. The agent cannot
 
 Open [User settings › Personal API keys](app:account/apiKeys). The agent shows as **Connected with "<agent name>"**. Revoke it to disconnect it.
 
+A connection that goes 180 days without use stops working by itself, and the agent asks you to sign in again. Each time you connect an agent, it gets a connection of its own. A connection on a second computer keeps working as long as you use it; one left behind when you connected again clears itself. To remove one at once, revoke it.
+
 ## Use an API key instead
 
 For an agent that cannot sign in with OAuth, click **Use an API key instead** on the MCP page. The agent then sends a key in the `Authorization` header. Use one of these:

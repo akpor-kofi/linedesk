@@ -40,7 +40,7 @@ The agent now works with your calls, contacts and bookings, with your role in ea
 
 - Linedesk follows the MCP authorization spec (OAuth 2.1, code flow with PKCE S256). Agents register themselves (Dynamic Client Registration) or with a Client ID Metadata Document.
 - **Allow** needs a sign-in from the last 10 minutes, like a new personal key.
-- The agent gets a personal key. It is listed in [User settings › Personal API keys](app:account/apiKeys) as **Connected with "<agent>"**. It has no expiry; revoke it there to disconnect the agent.
+- The agent gets a personal key. It is listed in [User settings › Personal API keys](app:account/apiKeys) as **Connected with "<agent>"**. Revoke it there to disconnect the agent. A connection that goes 180 days without use stops working; the agent then asks you to sign in again.
 - A key from an OAuth sign-in reaches the public actions, `assistant.update` and `records.list`. It never has Server admin rights.
 
 ## Use an API key instead
