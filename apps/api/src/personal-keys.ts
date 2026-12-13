@@ -6,6 +6,9 @@
 // Stored as a SHA-256 hash (the key has 256 random bits); the same per-address and per-key limits as workspace keys.
 import { createHash, randomBytes } from 'node:crypto'
 import {
+  isIdleOAuthKey,
+  OAUTH_KEY_IDLE_DAYS,
+  oauthKeyExpiresAt,
   PERSONAL_KEY_PREFIX,
   personalKeyAdminUntil,
   type PersonalKeyCreated,
@@ -14,7 +17,7 @@ import {
   type Permission,
 } from '@linedesk/actions'
 import { personal_keys, type Tx, user } from '@linedesk/db'
-import { and, desc, eq, isNull, sql } from 'drizzle-orm'
+import { and, desc, eq, isNotNull, isNull, lte, type SQL, sql } from 'drizzle-orm'
 import { adminSecondFactorRequired } from './admin-second-factor.ts'
 import { mustConfirmEmail } from './auth-methods.ts'
 import { noteRefusedKey, noteWorkingKey, tooManyInvalidApiKeys, workedRecently } from './api-keys.ts'
@@ -41,10 +44,29 @@ const newId = () => `pkey_${crypto.randomUUID().replaceAll('-', '').slice(0, 20)
 export const isPersonalKey = (bearer: string) => bearer.startsWith(PERSONAL_KEY_PREFIX)
 const WELL_FORMED_KEY = new RegExp(`^${PERSONAL_KEY_PREFIX}[A-Za-z0-9_-]{43}$`)
 
+/** isIdleOAuthKey in SQL: OAuth sign-in keys not revoked yet and unused for OAUTH_KEY_IDLE_DAYS at `now`. */
+function idleOAuthKeys(now: Date) {
+  const lastUseBefore = new Date(now.getTime() - OAUTH_KEY_IDLE_DAYS * 86_400_000).toISOString()
+  return and(
+    isNotNull(personal_keys.oauth_client_id),
+    isNull(personal_keys.revoked_at),
+    lte(sql`coalesce(${personal_keys.last_used_at}, ${personal_keys.created_at})`, lastUseBefore),
+  )
+}
+
+/** Marks idle OAuth sign-in keys revoked, so they leave the count and can never work again. */
+async function revokeIdleKeys(tx: Tx, which: SQL, now: Date) {
+  await tx
+    .update(personal_keys)
+    .set({ revoked_at: now.toISOString() })
+    .where(and(which, idleOAuthKeys(now)))
+}
+
 /**
- * The actor for a Bearer personal key, or null when the key is unknown or revoked, or its maker's account is gone or
- * disabled. Worked out on every request from the maker's account as it is now: a role change, a removal from a
- * workspace or a lost instance-admin flag apply to the key at once. `requested` is the workspace the request names.
+ * The actor for a Bearer personal key, or null when the key is unknown, revoked or an idle OAuth sign-in key (revoked
+ * now), or its maker's account is gone or disabled. Worked out on every request from the maker's account as it is
+ * now: a role change, a removal from a workspace or a lost instance-admin flag apply to the key at once. `requested` is
+ * the workspace the request names.
  */
 export async function actorForPersonalKey(
   key: string,
@@ -61,6 +83,12 @@ export async function actorForPersonalKey(
     .where(and(eq(personal_keys.key_hash, hash), isNull(personal_keys.revoked_at)))
   if (!found || found.account.disabledAt) {
     noteRefusedKey(ip)
+    return null
+  }
+  const now = new Date()
+  // A genuine key gone idle is not counted against the address: the client retrying it must not lock out its new key.
+  if (isIdleOAuthKey(found.row, now.getTime())) {
+    await revokeIdleKeys(db, eq(personal_keys.id, found.row.id), now)
     return null
   }
   const { row, account } = found
@@ -89,11 +117,10 @@ export async function actorForPersonalKey(
     return null
   }
   noteWorkingKey(hash)
-  const now = Date.now()
-  if (!row.last_used_at || now - Date.parse(row.last_used_at) > LAST_USED_EVERY_MS) {
+  if (!row.last_used_at || now.getTime() - Date.parse(row.last_used_at) > LAST_USED_EVERY_MS) {
     void db
       .update(personal_keys)
-      .set({ last_used_at: new Date(now).toISOString() })
+      .set({ last_used_at: now.toISOString() })
       .where(eq(personal_keys.id, row.id))
       .catch(e =>
         console.error(`could not note the use of personal key ${row.id}: ${e instanceof Error ? e.message : e}`),
@@ -108,6 +135,7 @@ export async function actorForPersonalKey(
  */
 export async function lockAndCountKeys(tx: Tx, userId: string) {
   await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${`personal_keys:${userId}`}))`)
+  await revokeIdleKeys(tx, eq(personal_keys.user_id, userId), new Date())
   const open = await tx
     .select({ id: personal_keys.id })
     .from(personal_keys)
@@ -184,7 +212,7 @@ export async function personalKeysOf(tx: Tx, userId: string): Promise<PersonalKe
     .from(personal_keys)
     .where(eq(personal_keys.user_id, userId))
     .orderBy(desc(personal_keys.created_at))
-  return rows.map(r => ({ ...r, admin_until: personalKeyAdminUntil(r) }))
+  return rows.map(r => ({ ...r, admin_until: personalKeyAdminUntil(r), expires_at: oauthKeyExpiresAt(r) }))
 }
 
 export const personalKeyHandlers: Record<string, Handler> = {

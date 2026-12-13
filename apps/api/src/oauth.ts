@@ -11,7 +11,8 @@
 //   challenge, person and resource) and sends the browser back to the client.
 // - POST /oauth/token turns the code and its PKCE verifier into the access token: a personal API key (personal-keys.ts)
 //   of that person for that client, so scope, revocation, listing and the command log are the personal key's. It never
-//   carries Server admin. Keys do not expire, so no refresh tokens. A code used twice revokes the key it gave.
+//   carries Server admin. No refresh tokens: the key works until revoked or OAUTH_KEY_IDLE_DAYS without use, when the
+//   client signs in again (#268). A code used twice revokes the key it gave.
 import { createHash, randomBytes, timingSafeEqual } from 'node:crypto'
 import { lookup as dnsLookup, type LookupAddress } from 'node:dns'
 import { request as httpsRequest } from 'node:https'

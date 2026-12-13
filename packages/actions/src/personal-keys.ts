@@ -43,6 +43,29 @@ export function personalKeyAdminUntil(key: { passkey_confirmed: boolean; created
   return new Date(made + PERSONAL_KEY_ADMIN_DAYS * 24 * 60 * 60 * 1000).toISOString()
 }
 
+/**
+ * A key an MCP client got by OAuth sign-in stops working after this many days without use (#268): a reconnect or an
+ * uninstalled client leaves its old key behind, and a client_id may be shared by every install, so the server cannot
+ * tell which key to drop. Google's refresh tokens expire after six months unused.
+ */
+export const OAUTH_KEY_IDLE_DAYS = 180
+const DAY_MS = 24 * 60 * 60 * 1000
+
+type IdleClock = { oauth_client_id: string | null; created_at: string; last_used_at: string | null }
+
+/** When an OAuth sign-in key stops working unless used before: OAUTH_KEY_IDLE_DAYS after its last use. Null: never. */
+export function oauthKeyExpiresAt(key: IdleClock): string | null {
+  if (!key.oauth_client_id) return null
+  const lastUse = Date.parse(key.last_used_at ?? key.created_at)
+  // A time that cannot be read ends the key, never keeps it.
+  return new Date(Number.isFinite(lastUse) ? lastUse + OAUTH_KEY_IDLE_DAYS * DAY_MS : 0).toISOString()
+}
+
+export function isIdleOAuthKey(key: IdleClock, now: number): boolean {
+  const expiresAt = oauthKeyExpiresAt(key)
+  return expiresAt !== null && Date.parse(expiresAt) <= now
+}
+
 export type PersonalKeySummary = {
   id: string
   name: string
@@ -56,6 +79,8 @@ export type PersonalKeySummary = {
   revoked_at: string | null
   /** Issued to an MCP client by OAuth sign-in (LIN-126): the key is named after the client. Null: made in the app. */
   oauth_client_id: string | null
+  /** When it stops working unless used before (oauthKeyExpiresAt); null: never. */
+  expires_at: string | null
 }
 export type PersonalKeyListData = { keys: PersonalKeySummary[] }
 
