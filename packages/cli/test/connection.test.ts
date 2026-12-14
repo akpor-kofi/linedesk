@@ -20,7 +20,20 @@ describe('--help', () => {
   const action = {
     name: 'call.markDone',
     description: 'Mark a call done',
-    input: { type: 'object', properties: { id: { type: 'string' } }, required: ['id'] },
+    input: {
+      type: 'object',
+      properties: {
+        id: { type: 'string' },
+        names: { type: 'array', items: { type: 'string' }, description: 'Names to include' },
+        amounts: { type: 'array', items: { type: 'number' } },
+        counts: { type: 'array', items: { type: 'integer' } },
+        flags: { type: 'array', items: { type: 'boolean' } },
+        rows: { type: 'array', items: { type: 'object' } },
+        choices: { type: 'array', items: { type: 'string', enum: ['a', 'b'] } },
+        other: { type: 'array' },
+      },
+      required: ['id'],
+    },
   }
   afterEach(() => {
     vi.unstubAllGlobals()
@@ -67,5 +80,23 @@ describe('--help', () => {
       expect(r.calls.every(c => c.method === 'GET')).toBe(true)
       expect(r.calls.some(c => c.url.includes('/v1/actions/'))).toBe(false)
     }
+  })
+  it('shows array item types when the action schema provides them', async () => {
+    process.env.LINEDESK_URL = 'https://linedesk.example.com'
+    process.env.LINEDESK_API_KEY = 'ldp_test'
+    const r = await run(['help', 'call.markDone'])
+    expect(r.code).toBe(0)
+    expect(r.calls).toEqual([{ url: 'https://linedesk.example.com/v1/me/actions', method: 'GET' }])
+    expect(r.out.split('\n')).toEqual([
+      'call.markDone: Mark a call done',
+      '  --id  string (required)',
+      '  --names  string[]  Names to include',
+      '  --amounts  number[]',
+      '  --counts  integer[]',
+      '  --flags  boolean[]',
+      '  --rows  object[]',
+      '  --choices  ("a"|"b")[]',
+      '  --other  array',
+    ])
   })
 })

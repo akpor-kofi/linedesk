@@ -6,6 +6,7 @@ import { type Config, normalizeUrl, readConfig, removeConfig, writeConfig } from
 
 type JsonSchema = {
   type?: string | string[]
+  items?: JsonSchema
   properties?: Record<string, JsonSchema>
   required?: string[]
   description?: string
@@ -89,10 +90,19 @@ async function findAction(config: Config, name: string): Promise<ActionInfo> {
   return found
 }
 
+function typeLabel(schema: JsonSchema): string {
+  if (schema.enum) return schema.enum.map(v => JSON.stringify(v)).join('|')
+  if (schema.type === 'array' && schema.items) {
+    const item = typeLabel(schema.items)
+    return schema.items.enum || Array.isArray(schema.items.type) ? `(${item})[]` : `${item}[]`
+  }
+  return Array.isArray(schema.type) ? schema.type.join('|') : (schema.type ?? 'any')
+}
+
 function describeFields(schema: JsonSchema, prefix = ''): string[] {
   const required = new Set(schema.required ?? [])
   return Object.entries(schema.properties ?? {}).flatMap(([name, field]) => {
-    const type = field.enum ? field.enum.map(v => JSON.stringify(v)).join('|') : [field.type ?? 'any'].flat().join('|')
+    const type = typeLabel(field)
     const line = `  --${prefix}${name}  ${type}${required.has(name) ? ' (required)' : ''}${field.description ? `  ${field.description}` : ''}`
     return field.type === 'object' && field.properties ? [line, ...describeFields(field, `${prefix}${name}.`)] : [line]
   })
