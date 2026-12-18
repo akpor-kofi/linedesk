@@ -6,17 +6,12 @@
 const BUILD = new URL(self.location.href).searchParams.get('build') || 'dev'
 const PREFIX = 'linedesk-shell-'
 const CACHE = `${PREFIX}${BUILD}`
-const SHELL = [
-  '/',
-  '/boot.css',
-  '/locale.js',
-  '/manifest.webmanifest',
-  '/favicon.svg',
-  '/icon-192.png',
-  '/icon-512.png',
-]
-// API-owned routes and LiveKit on the shared origin (docker/Caddyfile) never use the shell.
-const NEVER = ['/api', '/v1', '/mcp', '/oauth', '/.well-known', '/shopify/app', '/rtc']
+const SHELL = ['/manifest.webmanifest', '/favicon.svg', '/icon-192.png', '/icon-512.png']
+// Development and older documents still use the public names.
+const BOOT = ['/boot.css', '/locale.js', '/boot-line.js']
+const ENTRY = /<script(?=[^>]* type="module")[^>]+src="\/assets\/[^"]+\.js"/
+// Standard server and gateway failures, plus Cloudflare origin errors.
+const TRANSIENT = new Set([500, 502, 503, 504, 520, 521, 522, 523, 524])
 const NAVIGATION_TIMEOUT_MS = 2_000
 let navigationCount = 0
 let cachedNavigation = 0
@@ -24,17 +19,20 @@ let shellWrites = Promise.resolve()
 
 /** The hashed files index.html loads (entry script, styles), so the shell opens offline after the first visit. */
 function assetsOf(html) {
+  if (!ENTRY.test(html)) return [] // Vite serves unbundled modules in development.
   const urls = [...html.matchAll(/(?:src|href)="(\/assets\/[^"]+)"/g)].map(m => new URL(m[1], self.location.origin))
-  return [...new Set(urls.filter(url => url.pathname.startsWith('/assets/')).map(url => url.href))]
+  const files = urls.filter(url => url.pathname.startsWith('/assets/')).map(url => url.href)
+  return [...new Set(files), ...BOOT.filter(path => html.includes(`"${path}"`))]
 }
 
 self.addEventListener('install', event => {
   event.waitUntil(
     (async () => {
       const cache = await caches.open(CACHE)
-      await cache.addAll(SHELL)
-      const index = await cache.match('/')
-      if (index) await cache.addAll(assetsOf(await index.text()))
+      const { shell, html } = await readDocument(new Request(new URL('/', self.location.origin), { redirect: 'error' }))
+      if (!shell) throw new Error('Missing app shell')
+      await cache.addAll([...SHELL, ...assetsOf(html)].map(file => new Request(file, { redirect: 'error' })))
+      await cache.put('/', shell)
       await self.skipWaiting()
     })(),
   )
@@ -51,15 +49,17 @@ self.addEventListener('activate', event => {
 })
 
 /** Give the network a head start, then serve the warm shell if the connection stalls. */
-async function page(network, cached) {
+async function page(network) {
   let timer
   const timeout = new Promise(resolve => {
     timer = setTimeout(resolve, NAVIGATION_TIMEOUT_MS)
-  }).then(async () => (await cached) ?? network)
+  })
   try {
-    return await Promise.race([network, timeout])
+    const response = await Promise.race([network, timeout])
+    if (response && !TRANSIENT.has(response.status)) return response
+    return (await cachedShell()) ?? network
   } catch (error) {
-    const shell = await cached
+    const shell = await cachedShell()
     if (shell) return shell
     throw error
   } finally {
@@ -69,18 +69,42 @@ async function page(network, cached) {
 
 async function readDocument(request) {
   const response = await fetch(request)
-  if (!response.ok || !(response.headers.get('content-type') || '').includes('text/html')) return { response }
+  if (
+    response.status !== 200 ||
+    response.redirected ||
+    !(response.headers.get('content-type') || '').includes('text/html')
+  )
+    return { response }
   // The small app shell has to arrive, even if the server already sent its response headers.
   const html = await response.clone().text()
+  if (!ENTRY.test(html) && !html.includes('src="/src/main.tsx"')) return { response }
   return { response, html, shell: response.clone() }
 }
 
-async function refreshShell(cache, { html, shell }, navigation) {
-  if (!shell) return
-  const files = assetsOf(html)
-  const storage = await cache
+async function missingAssets(storage, files) {
   const cached = await Promise.all(files.map(file => storage.match(file)))
-  const missing = files.filter((_, index) => !cached[index])
+  return files.filter((_, index) => !cached[index])
+}
+
+// A cached document is only usable with its startup files.
+async function cachedShell() {
+  try {
+    const storage = await caches.open(CACHE)
+    const shell = await storage.match('/')
+    if (shell?.status !== 200 || shell.redirected) return
+    const html = await shell.clone().text()
+    if (!ENTRY.test(html)) return
+    const missing = await missingAssets(storage, assetsOf(html))
+    if (!missing.length) return shell
+  } catch {
+    // Storage can be unavailable.
+  }
+}
+
+async function refreshShell({ html, shell }, navigation) {
+  if (!shell) return
+  const storage = await caches.open(CACHE)
+  const missing = await missingAssets(storage, assetsOf(html))
   // Keep the old shell until the new one can boot offline with its own hashed files.
   if (missing.length) await storage.addAll(missing.map(file => new Request(file, { redirect: 'error' })))
   // Cache writes can finish out of order. Check the sequence and replace the shell in one queue.
@@ -100,7 +124,7 @@ async function asset(request) {
   const cached = await cache.match(request)
   if (cached) return cached
   const response = await fetch(request)
-  if (response.ok) await cache.put(request, response.clone())
+  if (response.status === 200 && !response.redirected) await cache.put(request, response.clone())
   return response
 }
 
@@ -109,22 +133,18 @@ self.addEventListener('fetch', event => {
   if (request.method !== 'GET') return
   const url = new URL(request.url)
   if (url.origin !== self.location.origin) return
-  if (NEVER.some(path => url.pathname === path || url.pathname.startsWith(`${path}/`))) return
   if (request.mode === 'navigate') {
+    // Inbox routes use the fragment. Sign-in and billing callbacks need the server.
+    if (!['/', '/index.html', '/signup', '/signup/'].includes(url.pathname)) return
     const navigation = ++navigationCount
-    const cache = caches.open(CACHE)
-    const cached = cache.then(storage => storage.match('/')).catch(() => undefined)
     const network = readDocument(request)
     // Let the same request finish after the response deadline. Cache errors leave the last shell in place.
-    event.waitUntil(network.then(response => refreshShell(cache, response, navigation)).catch(() => {}))
-    return event.respondWith(
-      page(
-        network.then(({ response }) => response),
-        cached,
-      ),
-    )
+    event.waitUntil(network.then(response => refreshShell(response, navigation)).catch(() => {}))
+    return event.respondWith(page(network.then(({ response }) => response)))
   }
   if (url.pathname.startsWith('/assets/')) return event.respondWith(asset(request))
+  if (BOOT.includes(url.pathname))
+    event.respondWith(caches.match(request, { cacheName: CACHE }).then(cached => cached ?? fetch(request)))
 })
 
 // Push notifications about calls (apps/api/src/push.ts): who called and, if the member opted in, one

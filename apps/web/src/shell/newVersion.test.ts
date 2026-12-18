@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { entryScriptOf, isNewVersion } from './newVersion.ts'
 
 const page = (hash: string) =>
-  `<html><head><script type="module" crossorigin src="/assets/index-${hash}.js"></script><link rel="stylesheet" href="/assets/index-${hash}.css"></head></html>`
+  `<html><head><script src="/assets/123-locale.js"></script><script type="module" crossorigin src="/assets/index-${hash}.js"></script><link rel="stylesheet" href="/assets/index-${hash}.css"></head></html>`
 
 describe('new version check', () => {
   it('reads the entry script from index.html', () => {

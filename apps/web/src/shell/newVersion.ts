@@ -1,6 +1,6 @@
 // Detects a deploy while a tab is open: the build's entry script has a content hash in its name
 // (/assets/index-<hash>.js), so a different name in the served index.html means a newer build.
-const ENTRY_SCRIPT = /<script[^>]+src="(\/assets\/[^"]+\.js)"/
+const ENTRY_SCRIPT = /<script(?=[^>]* type="module")[^>]+src="(\/assets\/[^"]+\.js)"/
 
 /** The entry script's path in an index.html, or null when there is none (dev server). */
 export function entryScriptOf(html: string): string | null {

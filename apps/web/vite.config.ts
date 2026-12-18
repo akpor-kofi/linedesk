@@ -1,3 +1,4 @@
+import { hash } from 'node:crypto'
 import { readdirSync, readFileSync } from 'node:fs'
 import { sentryVitePlugin } from '@sentry/vite-plugin'
 import react from '@vitejs/plugin-react'
@@ -48,6 +49,29 @@ function bootLines() {
   return {
     name: 'linedesk-boot-lines',
     transformIndexHtml: (html: string) => html.replace('data-lines=""', `data-lines='${attribute}'`),
+  }
+}
+
+// Keep the pre-React scripts synchronous, but give each revision its own immutable cache key.
+function bootAssets(): Plugin {
+  const files = ['locale.js', 'boot-line.js', 'boot.css'].map(name => {
+    const source = readFileSync(new URL(`./public/${name}`, import.meta.url))
+    return { name, source, fileName: `assets/${hash('sha256', source).slice(0, 16)}-${name}` }
+  })
+  return {
+    name: 'linedesk-boot-assets',
+    apply: 'build',
+    buildStart() {
+      for (const { fileName, source } of files) this.emitFile({ type: 'asset', fileName, source })
+    },
+    transformIndexHtml(html) {
+      for (const { name, fileName } of files) {
+        const path = `"/${name}"`
+        if (!html.includes(path)) throw new Error(`Missing ${path} in index.html`)
+        html = html.replace(path, `"/${fileName}"`)
+      }
+      return html
+    },
   }
 }
 
@@ -104,6 +128,7 @@ export default defineConfig(({ mode }) => {
     plugins: [
       react(),
       bootLines(),
+      bootAssets(),
       process.env.LINEDESK_DEV_PUBLIC_URL ? null : devAutoSignIn(env.LINEDESK_DEV_AUTO_SIGN_IN, api, env.WEB_ORIGIN),
       sentry,
     ].filter(p => p !== null),
