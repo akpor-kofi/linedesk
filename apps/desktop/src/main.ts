@@ -4,6 +4,7 @@
 // about calls while the window is closed, the menus' words. Everything else (sessions, sync, updates of the web app)
 // works as on the web.
 import { join } from 'node:path'
+import { pathToFileURL } from 'node:url'
 import {
   app,
   BrowserWindow,
@@ -182,11 +183,26 @@ function createMain() {
   main.on('closed', () => {
     main = null
   })
-  // The server cannot be reached at start: a page that says so and tries again.
+  // With background throttling off, document.hidden misses tray and minimized windows.
+  const win = main
+  const offline = pathToFileURL(staticFile('offline.html')).href
+  let retryPage = SERVER
+  const sendVisibility = () => {
+    if (win.webContents.getURL() === offline)
+      win.webContents.send(CHANNEL.offlineVisible, win.isVisible() && !win.isMinimized(), retryPage)
+  }
+  win.webContents.on('dom-ready', sendVisibility)
+  win.on('show', sendVisibility)
+  win.on('hide', sendVisibility)
+  win.on('minimize', sendVisibility)
+  win.on('restore', sendVisibility)
+
   main.webContents.on('did-fail-load', (_e, code, _desc, url, isMainFrame) => {
     if (!isMainFrame || code === -3 /* aborted: a navigation replaced it */) return
-    if (new URL(url).origin !== SERVER) return
-    void main?.loadFile(staticFile('offline.html'), { query: { server: SERVER } })
+    const failed = URL.parse(url)
+    if (failed?.origin !== SERVER) return
+    retryPage = pageForLink(url, SERVER) ?? SERVER
+    void win.loadURL(offline)
   })
   const link = pendingLink ? pageForLink(pendingLink, SERVER) : null
   pendingLink = null

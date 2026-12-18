@@ -6,6 +6,7 @@
   "scripts": {
     "sync": "cap sync",
     "assets": "capacitor-assets generate --iconBackgroundColor '#1C1917' --iconBackgroundColorDark '#1C1917' --splashBackgroundColor '#FAFAF8' --splashBackgroundColorDark '#1C1917' --ios --android",
+    "test": "node --test offline.test.ts",
     "typecheck": "tsc -p . --checkers 1"
   },
   "dependencies": {

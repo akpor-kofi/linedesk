@@ -38,7 +38,17 @@
         document.getElementById('text').textContent = w[1]
         document.getElementById('retry').textContent = w[2]
       }
-      document.getElementById('retry').onclick = () => { location.href = window.Capacitor?.getServerUrl?.() || '/' }
+      let lastAttempt = -Infinity
+      function retry(event) {
+        if (document.hidden || performance.now() - lastAttempt < (event?.type === 'click' ? 1000 : 15000)) return
+        // A stalled navigation can be replaced on the next tick.
+        lastAttempt = performance.now()
+        location.replace(__APP_URL__)
+      }
+      document.getElementById('retry').onclick = retry
+      window.addEventListener('online', retry)
+      document.addEventListener('visibilitychange', retry)
+      setInterval(retry, 30000)
     </script>
   </body>
 </html>

@@ -28,3 +28,26 @@ if (server && window.location.origin === server) {
     },
   })
 }
+
+if (server && location.protocol === 'file:') {
+  let page = server
+  let visible: boolean | undefined
+  let lastAttempt = -Infinity
+  function retry(event?: Event) {
+    if (!visible || document.hidden || performance.now() - lastAttempt < (event?.type === 'click' ? 1000 : 15000))
+      return
+    lastAttempt = performance.now()
+    location.replace(page)
+  }
+  ipcRenderer.on(CHANNEL.offlineVisible, (_, next: boolean, url: string) => {
+    page = url
+    const resumed = next && visible === false
+    visible = next
+    if (resumed) retry()
+  })
+  document.addEventListener('DOMContentLoaded', () =>
+    document.getElementById('retry')?.addEventListener('click', retry),
+  )
+  window.addEventListener('online', retry)
+  setInterval(retry, 30000)
+}

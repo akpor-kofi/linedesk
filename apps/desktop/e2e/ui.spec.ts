@@ -32,8 +32,11 @@ const sql = (statement: string) => {
 type Spy = { opened: string[]; shown: { title: string; body: string }[] }
 const spy = (app: ElectronApplication) => app.evaluate(() => (globalThis as unknown as { spy: Spy }).spy)
 
-async function launch(serverUrl: string) {
-  const app = await electron.launch({ args: [appDir], env: { ...process.env, LINEDESK_DESKTOP_SERVER: serverUrl } })
+async function launch(serverUrl: string, ...args: string[]) {
+  const app = await electron.launch({
+    args: [appDir, ...args],
+    env: { ...process.env, LINEDESK_DESKTOP_SERVER: serverUrl },
+  })
   // "The system browser" and the system's notifications, seen by the test.
   await app.evaluate(({ shell, Notification }) => {
     const g = globalThis as unknown as { spy: Spy; notices: Electron.Notification[] }
@@ -196,10 +199,14 @@ test('6. window closed: an urgent call notifies, its click opens the call', asyn
 test('7. no server: the offline page', async () => {
   // One app at a time: the first one ends before another starts.
   await app.close()
-  const offline = await launch('https://127.0.0.1:9')
+  const origin = 'https://127.0.0.1:9'
+  const offline = await launch(origin, 'linedesk://open/#call/call_demo_01')
   const page = await offline.firstWindow()
   await expect(page.getByRole('heading', { name: 'No connection' })).toBeVisible({ timeout: 30_000 })
   await expect(page.getByRole('button', { name: 'Try again' })).toBeVisible()
   await page.screenshot({ path: join(shots, '10-offline.png') })
+  await page.route(`${origin}/**`, route => route.fulfill({ contentType: 'text/html', body: 'ok' }))
+  await page.evaluate(() => window.dispatchEvent(new Event('online')))
+  await expect(page).toHaveURL(`${origin}/#call/call_demo_01`)
   await offline.close()
 })

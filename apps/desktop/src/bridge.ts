@@ -2,6 +2,7 @@
 // web app's side of it: apps/web/src/native/desktop/bridge.ts.
 
 export const CHANNEL = {
+  offlineVisible: 'linedesk:offline-visible',
   signIn: 'linedesk:sign-in',
   notify: 'linedesk:notify',
   labels: 'linedesk:labels',
